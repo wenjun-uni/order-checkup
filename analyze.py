@@ -40,6 +40,7 @@ class Ledger:
     orders: list[Order] = field(default_factory=list)
     errors: list[dict] = field(default_factory=list)
     total_rows: int = 0
+    currency: str = "CNY"
 
     def orders_in(self, month):
         if month is None:
@@ -95,8 +96,22 @@ CSV_FIELD = r'(?:"(?:[^"]++|"")*+"|[^",\r\n]*+)'
 CSV_RECORD = re.compile(rf'{CSV_FIELD}(?:,{CSV_FIELD})*+(?:\r\n|\r|\n)?')
 
 
-def read_orders(source):
-    ledger = Ledger()
+def currency_code(value):
+    value = value.strip()
+    if not re.fullmatch(r'[A-Za-z]{3}', value):
+        raise InputError('币种代码须为三个英文字母，例如 CNY 或 USD')
+    return value.upper()
+
+
+def parse_currency(value):
+    try:
+        return currency_code(value)
+    except InputError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def read_orders(source, currency='CNY'):
+    ledger = Ledger(currency=currency_code(currency))
     first = {}
     header = None
     record = []
@@ -133,6 +148,15 @@ def read_orders(source):
                 order_id = ''
             else:
                 values = dict(zip(header, (cell.strip() for cell in cells)))
+                # Reject conflicting units even in duplicate, invalid or out-of-month records.
+                if 'currency' in values:
+                    try:
+                        unit = currency_code(values['currency'])
+                    except InputError as exc:
+                        raise InputError(f'第 {start} 行：{exc}') from None
+                    if unit != ledger.currency:
+                        raise InputError(f'第 {start} 行币种 {unit} 与报告币种 {ledger.currency} 不符，'
+                                         '请先分币种拆表，再用 --currency 指定币种')
                 order_id = values['order_id']
                 order, message = validate(start, values)
                 if order is not None:
@@ -164,7 +188,7 @@ def summarize(ledger, selected_month=None):
                 monthly[month] = monthly.get(month, ZERO) + o.unit_price * o.quantity
                 paid_units += o.quantity
         revenue = sum(monthly.values(), ZERO)
-    return dict(total_rows=ledger.total_rows, valid_rows=len(ledger.orders), invalid_rows=issues['invalid'],
+    return dict(currency=ledger.currency, total_rows=ledger.total_rows, valid_rows=len(ledger.orders), invalid_rows=issues['invalid'],
                 duplicate_rows=issues['duplicate'], selected_month=selected_month,
                 matched_rows=len(orders), paid_orders=counts['paid'],
                 refunded_orders=counts['refunded'], pending_orders=counts['pending'],
@@ -177,6 +201,7 @@ def money(text):
 
 
 def render(ledger, s, filename):
+    unit = currency_code(s['currency'])
     month_label = escape(s['selected_month'] or '全部月份')
     orders = ledger.orders_in(s['selected_month'])
     days = sorted(o.date for o in orders)
@@ -186,7 +211,7 @@ def render(ledger, s, filename):
     for month, value in months.items():
         percent = Decimal(value) / peak * 100 if peak else 0
         bars.append(f'<li><time>{month}</time><span class="track"><i style="width:{percent:.3f}%"></i></span>'
-                    f'<b>¥{money(value)}</b></li>')
+                    f'<b>{unit} {money(value)}</b></li>')
     status_rows, segments = [], []
     for status, name in STATUS.items():
         count = s[status + '_orders']
@@ -196,7 +221,7 @@ def render(ledger, s, filename):
     rows = []
     for o in orders:
         cells = (escape(o.order_id), escape(o.date), escape(o.product), escape(o.category),
-                 o.quantity, '¥' + money(o.unit_price), f'<span class="pill {o.status}">{STATUS[o.status]}</span>')
+                 o.quantity, f'{unit} {money(o.unit_price)}', f'<span class="pill {o.status}">{STATUS[o.status]}</span>')
         rows.append('<tr>' + ''.join(f'<td>{v}</td>' for v in cells) + '</tr>')
     errors = ''.join(f'<li><b>第 {e["row"]} 行</b><span>{escape(e["message"])}'
                      + (f' <small>· {escape(e["order_id"])}</small>' if e['order_id'] else '') + '</span></li>'
@@ -219,10 +244,12 @@ def main(argv=None):
     parser.add_argument('csv', type=Path, help='UTF-8 订单 CSV 文件')
     parser.add_argument('--out', type=Path, default=Path('output'), help='报告目录（默认 output）')
     parser.add_argument('--month', type=parse_month, metavar='YYYY-MM', help='按订单日期选取整月，默认全部月份')
+    parser.add_argument('--currency', type=parse_currency, default='CNY', metavar='CODE',
+                        help='全表使用的三字母币种代码，默认 CNY。不进行汇率换算')
     args = parser.parse_args(argv)
     try:
         with args.csv.open(encoding='utf-8-sig', newline='') as source:
-            ledger = read_orders(source)
+            ledger = read_orders(source, currency=args.currency)
         summary = summarize(ledger, args.month)
         report = render(ledger, summary, args.csv.name)
         args.out.mkdir(exist_ok=True, parents=True)
@@ -234,7 +261,7 @@ def main(argv=None):
     except (InputError, OSError, ArithmeticError, ValueError) as exc:
         print(f'生成失败：{exc}', file=sys.stderr)
         return 1
-    print(f'体检完成（{args.month or "全部月份"}）：有效订单 {summary["matched_rows"]} 单，实收 ¥{summary["revenue"]}。报告目录：{args.out}')
+    print(f'体检完成（{args.month or "全部月份"}）：有效订单 {summary["matched_rows"]} 单，实收 {summary["currency"]} {summary["revenue"]}。报告目录：{args.out}')
     return 0
 
 

@@ -34,7 +34,7 @@ class AnalysisTests(unittest.TestCase):
         with (ROOT / 'examples/orders.csv').open(encoding='utf-8-sig', newline='') as source:
             s = analyze.summarize(analyze.read_orders(source))
         errors = s.pop('errors')
-        self.assertEqual(s, dict(selected_month=None, matched_rows=6, total_rows=13, valid_rows=6, invalid_rows=6, duplicate_rows=1,
+        self.assertEqual(s, dict(currency='CNY', selected_month=None, matched_rows=6, total_rows=13, valid_rows=6, invalid_rows=6, duplicate_rows=1,
                                  paid_orders=4, refunded_orders=1, pending_orders=1,
                                  revenue='79.40', paid_units=7,
                                  by_month={'2026-01': '49.30', '2026-02': '30.10'}))
@@ -111,6 +111,56 @@ class CliTests(unittest.TestCase):
         return subprocess.run([sys.executable, str(ROOT / 'analyze.py'), self.source.name, '--out', 'output', *options],
                               cwd=self.folder, capture_output=True, text=True)
 
+    def test_usd_in_report_json_and_console(self):
+        raw = (HEADER.rstrip() + ',currency\n'
+               'A,2024-03-01,Tea,Food,2,19.95,paid, uSd \n').encode()
+        proc = self.run_csv(raw, '--currency', 'usd')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn('USD 39.90', proc.stdout)
+        report = (self.out / 'report.html').read_text()
+        self.assertIn('USD 19.95', report)
+        self.assertIn('USD 39.90', report)
+        self.assertIn('USD</span> 39.90', report)
+        self.assertNotIn('¥', report + proc.stdout)
+        self.assertNotIn('单位为元', report)
+        summary = json.loads((self.out / 'summary.json').read_text())
+        self.assertEqual(summary['currency'], 'USD')
+        self.assertEqual(summary['by_month'], {'2024-03': '39.90'})
+        self.assertEqual(summary['revenue'], '39.90')
+
+    def test_legacy_input_does_not_convert_amounts(self):
+        for options, unit in (([], 'CNY'), (['--currency', 'EUR'], 'EUR')):
+            with self.subTest(unit=unit):
+                proc = self.run_csv(csv_text({}).encode(), *options)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn(unit + ' 0.30', proc.stdout)
+                summary = json.loads((self.out / 'summary.json').read_text())
+                self.assertEqual((summary['currency'], summary['revenue']), (unit, '0.30'))
+
+    def test_mixed_or_missing_currency_aborts_whole_report(self):
+        header = 'currency,' + HEADER
+        row = 'USD,A,2024-02-29,Tea,Food,1,2.50,paid\n'
+        for unit in ('CNY', '', 'USD!', '€', 'ßD'):
+            with self.subTest(unit=unit):
+                # Duplicate ID and outside the selected month: it must still fail.
+                other = f'{unit},A,2024-03-02,Coffee,Food,1,2.50,paid\n'
+                proc = self.run_csv((header + row + other).encode(), '--currency', 'USD', '--month', '2024-02')
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn('第 3 行', proc.stderr)
+                self.assertFalse(self.out.exists())
+        proc = self.run_csv((header + row).encode())
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('USD 与报告币种 CNY 不符', proc.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_invalid_currency_option_fails_before_output(self):
+        for value in ('', 'A1B', 'U$', '<b>', 'ＵＳＤ', 'ßD'):
+            with self.subTest(value=value):
+                proc = self.run_csv(HEADER.encode(), '--currency', value)
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn('币种代码', proc.stderr)
+                self.assertFalse(self.out.exists())
+
     def test_empty_inputs_produce_zero_reports(self):
         for data in (b'', b'\xef\xbb\xbf', HEADER.encode()):
             with self.subTest(data=data):
@@ -121,6 +171,7 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(s['errors'], [])
                 self.assertEqual(s['revenue'], '0.00')
                 self.assertIsNone(s.pop('selected_month'))
+                self.assertEqual(s.pop('currency'), 'CNY')
                 self.assertTrue(all(v == 0 for k, v in s.items() if k not in ('revenue', 'errors', 'by_month')))
                 self.assertIn('暂无有效订单', (self.out / 'report.html').read_text())
 
@@ -137,7 +188,7 @@ class CliTests(unittest.TestCase):
         s = json.loads((self.out / 'summary.json').read_text())
         errors = s.pop('errors')
         self.assertEqual([(e['row'], e['kind']) for e in errors], [(3, 'duplicate'), (4, 'invalid')])
-        self.assertEqual(s, dict(total_rows=8, valid_rows=6, invalid_rows=1, duplicate_rows=1,
+        self.assertEqual(s, dict(currency='CNY', total_rows=8, valid_rows=6, invalid_rows=1, duplicate_rows=1,
                                  selected_month='2024-02', matched_rows=3, paid_orders=1,
                                  refunded_orders=1, pending_orders=1, revenue='0.33', paid_units=3,
                                  by_month={'2024-02': '0.33'}))
