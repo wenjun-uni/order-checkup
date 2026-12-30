@@ -2,7 +2,7 @@
 
 ![Order Checkup](showcase/cover.svg)
 
-[English](README.en.md) · [架构、开发与路线图](DEVELOPMENT.md) · [自动测试](https://github.com/wenjun-uni/order-checkup/actions/workflows/checks.yml) · **[示例报告](https://wenjun-uni.github.io/wenjun-uni/demo/order-checkup/)** · [发布版本](https://github.com/wenjun-uni/order-checkup/releases)
+[English](README.en.md) · [架构、开发与路线图](DEVELOPMENT.md) · [自动测试](https://github.com/wenjun-uni/order-checkup/actions/workflows/checks.yml) · **[示例报告](https://wenjun-uni-projects.wenjunzeng.chatgpt.site/demo/order-checkup/)** · [发布版本](https://github.com/wenjun-uni/order-checkup/releases)
 
 把订单 CSV 转成可离线阅读的 HTML 经营报告和便于对账的 JSON 摘要。报告按月汇总已支付金额与件数，并给出重复订单和异常记录在原表中的行号。所有计算使用 Python 标准库，在本机完成。
 

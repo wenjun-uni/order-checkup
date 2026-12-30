@@ -2,7 +2,7 @@
 
 ![Order Checkup](showcase/cover.svg)
 
-[简体中文](README.md) · [Architecture & roadmap · 中文](DEVELOPMENT.md) · [Checks](https://github.com/wenjun-uni/order-checkup/actions/workflows/checks.yml) · **[Sample report](https://wenjun-uni.github.io/wenjun-uni/demo/order-checkup/)** · [Releases](https://github.com/wenjun-uni/order-checkup/releases)
+[简体中文](README.md) · [Architecture & roadmap · 中文](DEVELOPMENT.md) · [Checks](https://github.com/wenjun-uni/order-checkup/actions/workflows/checks.yml) · **[Sample report](https://wenjun-uni-projects.wenjunzeng.chatgpt.site/demo/order-checkup/)** · [Releases](https://github.com/wenjun-uni/order-checkup/releases)
 
 Turn a UTF-8 order file into a monthly HTML report and a JSON summary. The report identifies rejected rows and duplicates by source line. All calculations run locally with the Python standard library.
 
